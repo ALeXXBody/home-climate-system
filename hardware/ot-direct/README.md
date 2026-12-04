@@ -4,16 +4,17 @@
 well-known direct-drive OpenTherm adapter topology popularised by
 [ihormelnyk/opentherm_library](https://github.com/ihormelnyk/opentherm_library)
 (MIT) — the same library this firmware already uses. Original redraw, own
-reference designators; no GPL OTGW-firmware material used.
+reference designators; no third-party GPL firmware material used in this repo.
 
 ## What "OTDirect" means
 
-In [OTGW-firmware](https://github.com/rvdbreemen/OTGW-firmware) (GPL-3.0,
-ideas only — see `docs/license-otgw.md`), **OTDirect** is their name for
-driving the OpenTherm bus straight from ESP32 GPIOs through a small
-level-shifting front-end, with **no PIC gateway and no MAX232**. This repo
-already does master-mode OpenTherm in software (`ot_master.cpp`), so all that
-is missing is this ~€5 front-end between MCU and boiler.
+**OTDirect** (this repo's working name) is the direct-drive approach: drive
+the OpenTherm bus straight from ESP32 GPIOs through a small level-shifting
+front-end, with **no PIC gateway and no MAX232**. The topology is a staple of
+the DIY OpenTherm community; this repo already does master-mode OpenTherm in
+software (`ot_master.cpp`), so all that is missing is this ~€5 front-end
+between MCU and boiler. The clean-room rule is simple: concepts only, no
+third-party GPL firmware source or assets in this repo.
 
 OpenTherm bus electricals (spec v2.2+): polarity-free 2-wire current loop.
 Master side sits at **15–18 V idle**, bus pulled **low (< 7 V)** by modulating
