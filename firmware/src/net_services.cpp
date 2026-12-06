@@ -708,6 +708,7 @@ void NetServices::beginHttp(const HcsSettings& settings, const String& nodeId) {
       }
       cfg.ota_password = pw;
       default_password_replaced_ = true;
+      hcs_pw_marker(false);
       // Rotating the password must kill any stolen active session.
       session_token_ = "";
       login_failures_ = 0;
@@ -1262,6 +1263,7 @@ bool NetServices::applySettingsJson(const String& json) {
   if ((v = d["ota_password"] | (const char*)nullptr))
     cfg.ota_password = String(v).substring(0, 31);
     default_password_replaced_ = true;
+    hcs_pw_marker(false);
   if (d["auth_enabled"].is<bool>()) cfg.auth_enabled = d["auth_enabled"].as<bool>();
 
   SettingsStore store;

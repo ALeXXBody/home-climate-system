@@ -6,6 +6,12 @@
 #include "ot_master.h"
 #include "hcs_failsafe.h"
 
+#if defined(ESP32)
+#include <Preferences.h>
+#else
+#include <EEPROM.h>
+#endif
+
 #if defined(ESP32) && defined(HCS_GW_ENABLE)
 namespace hcs {
 class OtGateway;
@@ -29,6 +35,43 @@ inline String hcs_mac_token(const String& mac) {
  *  in the panel / MQTT discovery). Printed at boot; replace via the portal. */
 inline String hcs_default_admin_password(const String& mac) {
   return "hcs" + hcs_mac_token(mac);
+}
+
+/** Persistence for "the stored admin password is still the generated
+ *  one" — printed on every boot until the owner sets a custom password,
+ *  so a missed first-boot print is never a lockout. ESP32: NVS 'hcspw';
+ *  ESP8266: an EEPROM byte past the settings blob (960 holds the
+ *  unclean-boot counter). */
+inline void hcs_pw_marker(bool generated) {
+#if defined(ESP32)
+  Preferences pp;
+  if (pp.begin("hcspw", false)) {
+    pp.putUChar("gen", generated ? 1 : 0);
+    pp.end();
+  }
+#else
+  EEPROM.begin(1024);
+  EEPROM.write(961, generated ? 1 : 0);
+  EEPROM.commit();
+#endif
+}
+
+inline bool hcs_pw_is_generated() {
+  // unknown/erased storage counts as generated: a physical owner recovers,
+  // and a freshly-flashed board has no user password to protect
+#if defined(ESP32)
+  Preferences pp;
+  if (pp.begin("hcspw", true)) {
+    uint8_t v = pp.getUChar("gen", 1);
+    pp.end();
+    return v != 0;
+  }
+  return true;
+#else
+  EEPROM.begin(1024);
+  uint8_t v = EEPROM.read(961);
+  return v == 0xFF || v == 1;
+#endif
 }
 
 class NetServices {

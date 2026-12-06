@@ -303,8 +303,6 @@ void setup() {
   Serial.println(F("=== Home Climate System ==="));
   Serial.printf("FW %s  board %s  OT_IN=%d OT_OUT=%d\n", HCS_FW_VERSION,
                 HCS_BOARD_NAME, OT_IN_PIN, OT_OUT_PIN);
-  Serial.printf("Default admin password: %s (set a custom one in the portal)\n",
-                hcs_default_admin_password(WiFi.macAddress()).c_str());
 
   // ---- Power health: classify this boot and count unclean ones. -------
   // A supply that browns out under radio load shows up here as a growing
@@ -483,7 +481,14 @@ void setup() {
     }
   }
 
-  if (!net.beginWifi(settings)) {
+    // the recovery path: while the stored password is still the generated
+  // one, print it on EVERY boot — a missed first-boot print must never be
+  // a lockout (physical serial access is ownership)
+  if (hcs_pw_is_generated()) {
+    Serial.printf("[auth] generated admin password: %s (set a custom one in the portal)\n",
+                  settings.ota_password.c_str());
+  }
+if (!net.beginWifi(settings)) {
     HCS_LOG("boot", "no WiFi — restarting in 10s");
     delay(10000);
     ESP.restart();
