@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.6.0
+
+The rework (2026-12): the device web UI in the app v2's design language —
+four pages (Status · Controls · Sensors · System), the boiler as one hero
+card with a live flow/return/setpoint curve, the weather-compensation curve
+drawn with today's operating dots, fault history on hover, the board card
+with OpenTherm/System log folds, and a self-explanatory gateway mode —
+served gzip-compressed from PROGMEM (10.8 KB vs 25.5 KB). Plus the feature
+wave: a random first-boot admin password (the MAC-derived default was
+guessable from MQTT discovery), boiler bounds + a machine-readable fault
+code as MQTT leaves, an explicit `rebooting` OTA state, out-of-range
+setpoints rejected instead of clamped, per-node discovery re-announce, an
+async sensors self-test (no more 2 s loop stall), a carried auto-update
+cadence, the gateway FIFO SPSC race fixed, ESP8266 safe-mode reachable, and
+1-Wire probes hot-plugged after boot discovered.
+
+| Version | Change |
+|---|---|
+| [v1.6.0](https://github.com/ALeXXBody/home-climate-system/releases/tag/v1.6.0) | The rework: v2 device web UI (gzip from PROGMEM) + the feature wave above |
+
 ## v1.5.x
 
 The 1.5 line (2026-10 → 2026-11) hardened the board rather than adding user
