@@ -67,7 +67,17 @@ class HcsSensors {
     unsigned long now = millis();
     switch (phase_) {
       case IDLE:
-        if (now - last_req_ms_ >= kOwPollMs) request();
+        if (test_pending_) {
+          // non-blocking self-test (the old selftestAll blocked ~2 s inside
+          // the HTTP handler and starved OT/MQTT — v2 plan #2): re-scan and
+          // request out of cadence; the state machine completes it and the
+          // health re-classifies on readAll.
+          test_pending_ = false;
+          scan();
+          request();
+        } else if (now - last_req_ms_ >= kOwPollMs) {
+          request();
+        }
         break;
       case CONVERTING:
         if (now - req_ms_ >= kOwConvMs) {
@@ -79,23 +89,14 @@ class HcsSensors {
   }
 
   /**
-   * Force a full re-scan + double conversion self-test (blocking ~2 s).
-   * Use from the portal "Test sensors" button.
+   * Portal "Test sensors": queue a non-blocking self-test. scan() +
+   * an out-of-cadence conversion run through the normal state machine on
+   * the next loop() passes; results appear in the table after ~1 s.
+   * (The old selftestAll blocked the whole loop ~2 s per click.)
    */
-  void selftestAll() {
+  void requestTest() {
     if (!bus_) return;
-    scan();
-    if (!count_) return;
-    // first conversion
-    bus_->requestTemperatures();
-    delay(kOwConvMs);
-    readAll();
-    // second conversion — stuck85 / unstable need a previous good
-    bus_->requestTemperatures();
-    delay(kOwConvMs);
-    readAll();
-    phase_ = IDLE;
-    last_req_ms_ = millis();
+    test_pending_ = true;
   }
 
   /** Re-enumerate devices on the bus (also runs at begin()). */
@@ -269,6 +270,7 @@ class HcsSensors {
   Phase phase_ = IDLE;
   unsigned long req_ms_ = 0, last_req_ms_ = -kOwPollMs;
   unsigned long last_scan_ms_ = 0;
+  bool test_pending_ = false;
 };
 
 }  // namespace hcs

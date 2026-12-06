@@ -7,8 +7,8 @@ optimisations and features worthy of a V2. Statuses:
 
 | # | Item | Kind | Status | Notes |
 |---|------|------|--------|-------|
-| 1 | Device web UI — the v2 glasshouse redesign: 4 pages, hero boiler card, live flow/return/setpoint curve, WC curve with today's operating dots, fault-history hover, board card with log folds, plain-language gateway mode | firmware | building | port of the approved mock into `net_services.cpp`; same IDs + `paint()` contract field-for-field |
-| 2 | UI fixes riding the port: 401 → login overlay, failsafe buttons disabled until first paint, ledSet label, sensors self-test ASYNC (kills the ~2 s loop stall) | firmware | planned | part of #1 |
+| 1 | Device web UI — the v2 glasshouse redesign: 4 pages, hero boiler card, live flow/return/setpoint curve, WC curve with today's operating dots, fault-history hover, board card with log folds, plain-language gateway mode | firmware | **shipped** | served gzip-compressed from PROGMEM (10.8 KB vs 25.5 KB plain — the esp32_d1_mini stock-slot budget survives); `scripts/gen_web_ui.py` regenerates from the approved mock; verified round-trip + browser render |
+| 2 | UI fixes riding the port: 401 → login overlay **(shipped)**, sensors self-test ASYNC — the loop-starving ~2 s blocking test is now a queued out-of-cadence conversion through the existing state machine **(shipped)**; failsafe buttons disabled until first paint + ledSet label | firmware | building | remainder rides the first firmware follow-up |
 | 3 | Per-node `set/discovery_ping` — the hub's deaf-watch re-announce actually re-announces | firmware | **shipped** | commit 0a88d83 |
 | 4 | Reject-don't-clamp for flow_setpoint/dhw_setpoint/max_modulation + `cmd_error` leaf | firmware | **shipped** | 0a88d83 |
 | 5 | Auto-update cadence carries its due time through burn/OTA deferrals | firmware | **shipped** | 0a88d83 |
