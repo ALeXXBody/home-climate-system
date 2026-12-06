@@ -35,8 +35,10 @@ mosquitto_pub -t "hcs/<node>/set/ota_url" \
 Progress publishes to `hcs/<node>/ota` as JSON:
 ```json
 {"state":"downloading","progress":45}
-{"state":"rebooting"}
+{"state":"done"}
 ```
+(A device that drops offline right after `done` is rebooting into the new
+image — the hub infers this from the retained `online` leaf.)
 
 ## Method 4: PlatformIO (USB)
 
@@ -65,7 +67,9 @@ If a bad firmware is flashed (compilation error, wrong board, regression), the b
 
 ### Status
 
-- `hcs/<node>/failsafe` shows `ON` during rollback
+- The OTA progress topic carries the rollback states (`reverting`,
+  `reverted`, `rollback failed`) — `hcs/<node>/failsafe` is the unrelated
+  connection-loss failsafe leaf
 - Serial monitor shows rollback attempts
 - Board web UI shows current firmware version
 

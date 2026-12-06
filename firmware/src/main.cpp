@@ -28,6 +28,9 @@
 #include "hcs_status_led.h"
 #include "hcs_sys_log.h"
 #include "hcs_panic.h"
+#ifdef ESP8266
+#include <EEPROM.h>
+#endif
 
 #ifdef HCS_GW_ENABLE
 #if !defined(ESP32)
@@ -357,9 +360,28 @@ void setup() {
     pp.putUChar("unclean_boots", unclean_boots);
     pp.end();
 #else
-    // ESP8266: the reset-reason string above already tells the story;
-    // a persistent unclean-boot counter would need an EEPROM byte slot.
-    unclean_boots = clean_boot ? 0 : 1;
+    // ESP8266: persist the counter in an EEPROM byte AFTER the settings
+    // blob (the store owns [0, blob_size)) so a crash loop is a readable
+    // number here too — without it OT safe-mode could never trigger and
+    // a wedged 8266 loop was unrecoverable except by power cycle
+    // (first audit #5). The counter byte lives past the blob; the blob's
+    // own writes never touch it (settings_store uses EEPROM.put/get of a
+    // fixed-size struct at offset 0).
+    {
+      const int kUncleanAddr = 960;
+      EEPROM.begin(1024);
+      uint8_t prev = EEPROM.read(kUncleanAddr);
+      if (prev == 0xFF) prev = 0;  // fresh flash
+      if (clean_boot) {
+        unclean_boots = 0;
+      } else {
+        unclean_boots = prev >= 20 ? 20 : prev + 1;
+      }
+      if (unclean_boots != prev) {
+        EEPROM.write(kUncleanAddr, unclean_boots);
+        EEPROM.commit();
+      }
+    }
 #endif
     const char* panic_at = hcs::panic_last_tag();
     Serial.printf("[power] boot reason: %s · unclean boots: %u\n",

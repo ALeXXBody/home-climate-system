@@ -154,8 +154,11 @@ void MqttBridge::subscribeAll() {
   mqtt_.subscribe(hcsSetTopic(node_id_, "gw/override_setpoint").c_str());
 #endif
 
-  // Global discovery ping
+  // Global discovery ping, plus the per-node one: HCC's deaf-watch
+  // publishes hcs/<node>/set/discovery_ping every 5 min intending "re-
+  // announce yourself" — it was silently ignored until now (audit #4).
   mqtt_.subscribe("hcs/discovery/ping");
+  mqtt_.subscribe(hcsSetTopic(node_id_, "discovery_ping").c_str());
 }
 
 void MqttBridge::onMessage(char* topic, byte* payload, unsigned int length) {
@@ -168,7 +171,8 @@ void MqttBridge::onMessage(char* topic, byte* payload, unsigned int length) {
 }
 
 void MqttBridge::handleCommand(const String& topic, const String& payload) {
-  if (topic == "hcs/discovery/ping") {
+  if (topic == "hcs/discovery/ping" ||
+      topic == hcsSetTopic(node_id_, "discovery_ping")) {
     publishDiscovery();
     return;
   }
@@ -191,17 +195,26 @@ void MqttBridge::handleCommand(const String& topic, const String& payload) {
       break;
     case HCS_CMD_FLOW_SETPOINT:
       ot_.noteHeadEndCommand();
-      ot_.setFlowSetpoint(r.float_value);
+      if (r.ok) ot_.setFlowSetpoint(r.float_value);
+      else publish(hcsTopic(node_id_, "cmd_error"),
+                   "flow_setpoint out of range (20-90)");
       break;
     case HCS_CMD_DHW_SETPOINT:
       // "off"/"auto" releases control back to the boiler/thermostat
       ot_.setDhwSetpoint(hcs_ieq(payload.c_str(), "off") ||
                                  hcs_ieq(payload.c_str(), "auto")
                              ? (float)NAN
-                             : r.float_value);
+                             : (r.ok ? r.float_value : (float)NAN));
+      if (!r.ok && !hcs_ieq(payload.c_str(), "off") &&
+          !hcs_ieq(payload.c_str(), "auto")) {
+        publish(hcsTopic(node_id_, "cmd_error"),
+                "dhw_setpoint out of range (30-60)");
+      }
       break;
     case HCS_CMD_MAX_MODULATION:
-      ot_.setMaxModulation((int)r.int_value);
+      if (r.ok) ot_.setMaxModulation((int)r.int_value);
+      else publish(hcsTopic(node_id_, "cmd_error"),
+                   "max_modulation out of range (0-100)");
       break;
     case HCS_CMD_WEATHER_COMP:
       ot_.setWeatherComp(r.bool_value);

@@ -70,24 +70,29 @@ void OtSlave::loop() {
 
 void OtSlave::service() {
   if (!provider_) return;
-  uint32_t req;
-  if (!fifo_.pop(req)) return;
-  // Respond ≥20 ms after the request ended, mirroring library behaviour.
-  if (millis() - last_req_ms_ < 20) {
-    fifo_.push(req);  // put it back at the tail (writer may have added newer)
-    return;
+  // The ≥20 ms hold must NEVER re-enter fifo_.push(): push is the
+  // ISR-side writer, and a second writer breaks the SPSC invariant in
+  // the exact window this path opens (first audit #8). The item waits
+  // in loop context instead — the FIFO stays single-writer.
+  static uint32_t pend = 0;
+  static bool have_pend = false;
+  if (!have_held_) {
+    if (!fifo_.pop(held_req_)) return;
+    have_held_ = true;
   }
+  if (millis() - last_req_ms_ < 20) return;  // hold until the gap passes
+  have_held_ = false;
 
   isr_state_ = IS_READY;
   seen_++;
   last_req_ms_ = millis();
   valid_++;
 
-  uint32_t resp = provider_(req);
+  uint32_t resp = provider_(held_req_);
   if (!resp) {
     resp = OpenTherm::buildResponse(
         OpenThermMessageType::UNKNOWN_DATA_ID,
-        (OpenThermMessageID)((req >> 16) & 0xFF), 0);
+        (OpenThermMessageID)((held_req_ >> 16) & 0xFF), 0);
   }
   txAnswer_(resp);
   answered_++;

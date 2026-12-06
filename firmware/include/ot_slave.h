@@ -78,6 +78,10 @@ class OtSlave {
   // Latched, not-yet-serviced master requests. ISR-only writer, loop-only
   // reader (SPSC) — a burst of master requests is no longer overwritten.
   OtFifo fifo_;
+  // The ≥20 ms hold: an item popped but awaiting its service gap lives
+  // here, in loop context (never re-entering the ISR-side push).
+  uint32_t held_req_ = 0;
+  bool have_held_ = false;
   unsigned long last_req_ms_ = 0;
   uint32_t seen_ = 0;
   uint32_t valid_ = 0;

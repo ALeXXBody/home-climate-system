@@ -32,4 +32,23 @@ inline WifiHealAction wifi_heal_decide(bool connected,
   return WifiHealAction::NONE;
 }
 
+/**
+ * The per-second escalation tick, as a pure function (host-tested).
+ *
+ * The C3 AUTH_EXPIRE lesson: NEVER WiFi.disconnect()+begin() from the loop
+ * (a full re-association wedges some stacks) — AutoReconnect + the
+ * documented reconnect() is the whole escalation, retried once a minute.
+ * The old test copy modelled FORCE_N=6 with "forced full re-association" —
+ * a design that no longer exists (first audit #2).
+ */
+enum class WifiReconAction : uint8_t { NONE = 0, SOFT_RECONNECT = 1 };
+
+inline WifiReconAction wifi_recon_decide(unsigned int fail_count) {
+  constexpr unsigned int kReconnectEveryNSec = 60;  // once per minute
+  if (fail_count == 0) return WifiReconAction::NONE;
+  if (fail_count == 1) return WifiReconAction::SOFT_RECONNECT;
+  if (fail_count % kReconnectEveryNSec == 0) return WifiReconAction::SOFT_RECONNECT;
+  return WifiReconAction::NONE;
+}
+
 }  // namespace hcs

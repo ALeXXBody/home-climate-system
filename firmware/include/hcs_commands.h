@@ -59,6 +59,13 @@ struct HcsCommandResult {
   bool bool_value;
   float float_value;
   long int_value;
+  // true when the payload parses to an in-range value. Out-of-range or
+  // garbage payloads must be REJECTED, not clamped: clamping an empty
+  // (atof→0) or corrupt setpoint pinned a live house at 20 °C in a
+  // self-triggering retained-echo loop (v1.5.35 — the lesson applied to
+  // max_tset there; flow_setpoint/max_modulation get the same treatment
+  // now, first HCS audit #6).
+  bool ok;
 };
 
 inline bool hcs_ends_with(const char* s, const char* suffix) {
@@ -107,7 +114,8 @@ inline HcsCommandResult hcs_parse_command(const char* topic, const char* payload
   r.bool_value = false;
   r.float_value = 0.0f;
   r.int_value = 0;
-  if (!topic || !payload) return r;
+  r.ok = true;  // commands without a numeric value are valid by default
+  if (!topic || !payload) { r.ok = false; return r; }
 
   if (hcs_ends_with(topic, "/ch_enable")) {
     r.cmd = HCS_CMD_CH_ENABLE;
@@ -122,20 +130,29 @@ inline HcsCommandResult hcs_parse_command(const char* topic, const char* payload
   if (hcs_ends_with(topic, "/flow_setpoint")) {
     r.cmd = HCS_CMD_FLOW_SETPOINT;
     r.float_value = (float)atof(payload);
+    // reject garbage/out-of-range: atof("")→0 must never clamp into a
+    // live setpoint (same class as the v1.5.35 max_tset lesson)
+    r.ok = r.float_value >= 20.0f && r.float_value <= 90.0f;
     return r;
   }
   if (hcs_ends_with(topic, "/dhw_setpoint") ||
       hcs_ends_with(topic, "/hotwater_setpoint")) {
     r.cmd = HCS_CMD_DHW_SETPOINT;
     r.float_value = (float)atof(payload);
+    r.ok = r.float_value >= 30.0f && r.float_value <= 60.0f;
     return r;
   }
   if (hcs_ends_with(topic, "/max_modulation") ||
       hcs_ends_with(topic, "/maxmodulation")) {
     r.cmd = HCS_CMD_MAX_MODULATION;
-    r.int_value = atol(payload);
-    if (r.int_value < 0) r.int_value = 0;
-    if (r.int_value > 100) r.int_value = 100;
+    // parse first, THEN range-check: garbage ("", "abc") must be rejected
+    // outright — the old clamp wrote 0 % to the boiler's MaxRelModLevel
+    char* endp = nullptr;
+    long v = strtol(payload, &endp, 10);
+    bool numeric = (endp != payload) && endp && *endp == '\0' && payload[0] != '\0';
+    r.int_value = v;
+    r.ok = numeric && v >= 0 && v <= 100;
+    if (r.ok && (v < 0 || v > 100)) return r;  // unreachable guard, kept explicit
     return r;
   }
   if (hcs_ends_with(topic, "/weather_comp")) {

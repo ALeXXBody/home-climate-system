@@ -17,51 +17,39 @@ void tearDown(void) {}
 
 // ── Bulletproof Wi-Fi re-association decision logic (pure, testable) ──────
 // Factored from bulletproofWifiTick() so escalation/counter logic runs on-host.
-struct WfiReconDecision {
-  bool should_reconnect;
-  bool should_force_full;
-};
-
-inline WfiReconDecision wifi_recon_decide(unsigned int fail_count) {
-  constexpr unsigned int FORCE_N = 6;
-  if (fail_count == 0) return {false, false};
-  if (fail_count == 1) return {true, false};   // soft reconnect
-  if (fail_count % FORCE_N == 0) return {false, true};  // forced full re-assoc
-  return {false, false};  // passive wait
-}
-
+// ---------- wifi reconnect escalation (the REAL decision, hcs_wifi_heal.h) ----------
+// The old copy modelled FORCE_N=6 with "forced full re-association" — a
+// design that no longer exists (the C3 wedge lesson retired dissociate+begin).
 void test_wifi_recon_first_fail_soft(void) {
-  auto d = wifi_recon_decide(1);
-  TEST_ASSERT_TRUE(d.should_reconnect);
-  TEST_ASSERT_FALSE(d.should_force_full);
+  TEST_ASSERT_EQUAL(hcs::WifiReconAction::SOFT_RECONNECT,
+                    hcs::wifi_recon_decide(1));
 }
 
 void test_wifi_recon_intermediate_passive(void) {
-  for (unsigned int i = 2; i < 6; i++) {
-    auto d = wifi_recon_decide(i);
-    TEST_ASSERT_FALSE(d.should_reconnect);
-    TEST_ASSERT_FALSE(d.should_force_full);
+  for (unsigned int i = 2; i < 60; i++) {
+    TEST_ASSERT_EQUAL(hcs::WifiReconAction::NONE, hcs::wifi_recon_decide(i));
   }
 }
 
-void test_wifi_recon_forced_at_sixth(void) {
-  for (unsigned int i = 6; i <= 36; i += 6) {
-    auto d = wifi_recon_decide(i);
-    TEST_ASSERT_TRUE(d.should_force_full);
-    TEST_ASSERT_FALSE(d.should_reconnect);
+void test_wifi_recon_minute_cadence(void) {
+  for (unsigned int i = 60; i <= 600; i += 60) {
+    TEST_ASSERT_EQUAL(hcs::WifiReconAction::SOFT_RECONNECT,
+                      hcs::wifi_recon_decide(i));
   }
 }
 
 void test_wifi_recon_reset_after_reconnect(void) {
-  auto d = wifi_recon_decide(0);
-  TEST_ASSERT_FALSE(d.should_reconnect);
-  TEST_ASSERT_FALSE(d.should_force_full);
+  TEST_ASSERT_EQUAL(hcs::WifiReconAction::NONE, hcs::wifi_recon_decide(0));
 }
 
-void test_wifi_recon_seven_is_passive(void) {
-  auto d = wifi_recon_decide(7);
-  TEST_ASSERT_FALSE(d.should_force_full);
-  TEST_ASSERT_FALSE(d.should_reconnect);
+void test_wifi_recon_never_forces_full(void) {
+  // the core regression guard: the ONLY escalation is reconnect() —
+  // every fail-count maps to SOFT_RECONNECT or NONE, nothing else
+  for (unsigned int i = 1; i <= 720; i++) {
+    auto d = hcs::wifi_recon_decide(i);
+    TEST_ASSERT_TRUE(d == hcs::WifiReconAction::SOFT_RECONNECT ||
+                     d == hcs::WifiReconAction::NONE);
+  }
 }
 
 // ==================== Wi-Fi wedge self-heal (v1.5.6) ====================
@@ -148,15 +136,41 @@ void test_flow_setpoint_garbage_is_zero(void) {
   TEST_ASSERT_FLOAT_WITHIN(0.01, 0.0, r.float_value);
 }
 
-// ---------- max_modulation clamps 0..100 ----------
-void test_max_modulation_clamped(void) {
+// ---------- max_modulation: in-range accepted, garbage/out-of-range REJECTED ----------
+// The old clamp (150→100, −3→0) was the v1.5.35 bug class: garbage must
+// never act, it must be refused outright (first HCS audit #6).
+void test_max_modulation_rejects_out_of_range(void) {
+  HcsCommandResult ok = parse("hcs/n/set/max_modulation", "80");
+  TEST_ASSERT_EQUAL(HCS_CMD_MAX_MODULATION, ok.cmd);
+  TEST_ASSERT_TRUE(ok.ok);
+  TEST_ASSERT_EQUAL(80, ok.int_value);
+
   HcsCommandResult hi = parse("hcs/n/set/max_modulation", "150");
   TEST_ASSERT_EQUAL(HCS_CMD_MAX_MODULATION, hi.cmd);
-  TEST_ASSERT_EQUAL(100, hi.int_value);
+  TEST_ASSERT_FALSE(hi.ok);
 
   HcsCommandResult lo = parse("hcs/n/set/max_modulation", "-3");
-  TEST_ASSERT_EQUAL(0, lo.int_value);
+  TEST_ASSERT_FALSE(lo.ok);
 
+  HcsCommandResult junk = parse("hcs/n/set/max_modulation", "abc");
+  TEST_ASSERT_FALSE(junk.ok);
+
+  HcsCommandResult empty = parse("hcs/n/set/max_modulation", "");
+  TEST_ASSERT_FALSE(empty.ok);
+}
+
+// ---------- flow_setpoint: garbage/out-of-range REJECTED ----------
+void test_flow_setpoint_garbage_is_rejected(void) {
+  HcsCommandResult r = parse("hcs/n/set/flow_setpoint", "abc");
+  TEST_ASSERT_EQUAL(HCS_CMD_FLOW_SETPOINT, r.cmd);
+  TEST_ASSERT_FALSE(r.ok);
+
+  HcsCommandResult hi = parse("hcs/n/set/flow_setpoint", "150");
+  TEST_ASSERT_EQUAL(HCS_CMD_FLOW_SETPOINT, hi.cmd);
+  TEST_ASSERT_FALSE(hi.ok);
+
+  HcsCommandResult lo = parse("hcs/n/set/flow_setpoint", "5");
+  TEST_ASSERT_FALSE(lo.ok);
 }
 
 // ---------- reboot / ota_url / clear_tset_cap ----------
@@ -996,8 +1010,8 @@ int main(void) {
   RUN_TEST(test_ch_enable_off_variants);
   RUN_TEST(test_dhw_enable_roundtrip);
   RUN_TEST(test_flow_setpoint_floats);
-  RUN_TEST(test_flow_setpoint_garbage_is_zero);
-  RUN_TEST(test_max_modulation_clamped);
+  RUN_TEST(test_flow_setpoint_garbage_is_rejected);
+  RUN_TEST(test_max_modulation_rejects_out_of_range);
   RUN_TEST(test_reboot_and_ota_url);
   RUN_TEST(test_clear_tset_cap_parses_with_any_payload);
   RUN_TEST(test_max_tset_parses_float);
@@ -1062,9 +1076,9 @@ int main(void) {
   RUN_TEST(test_gw_topics_do_not_shadow_flow_setpoint);
   RUN_TEST(test_wifi_recon_first_fail_soft);
   RUN_TEST(test_wifi_recon_intermediate_passive);
-  RUN_TEST(test_wifi_recon_forced_at_sixth);
+  RUN_TEST(test_wifi_recon_minute_cadence);
   RUN_TEST(test_wifi_recon_reset_after_reconnect);
-  RUN_TEST(test_wifi_recon_seven_is_passive);
+  RUN_TEST(test_wifi_recon_never_forces_full);
   RUN_TEST(test_wifi_heal_connected_no_restart);
   RUN_TEST(test_wifi_heal_reboot_pending_blocks_restart);
   RUN_TEST(test_wifi_heal_short_outage_no_restart);

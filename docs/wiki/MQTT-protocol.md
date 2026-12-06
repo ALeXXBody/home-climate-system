@@ -43,12 +43,12 @@ Gateway builds include a `gw` block with traffic counters.
 | Topic | Payload | Notes |
 |---|---|---|
 | `…/outdoor_temp` | `12.5` | °C (OT or 1-Wire outdoor) |
-| `…/flow_temp` | `45.0` | °C (OT MsgID 1) |
-| `…/return_temp` | `38.2` | °C (OT MsgID 25) |
+| `…/flow_temp` | `45.0` | °C (OT MsgID 25, Tboiler) |
+| `…/return_temp` | `38.2` | °C (OT MsgID 28, Tret) |
 | `…/modulation` | `65` | % (OT MsgID 17) |
 | `…/flame` | `ON` / `OFF` | OT MsgID 5 |
 | `…/ch_active` | `ON` / `OFF` | OT MsgID 0 |
-| `…/fault` | `ON` / `OFF` | Any ASF bit set |
+| `…/fault` | `ON` / `OFF` | Status frame (ID 0) fault flag |
 | `…/ch_pressure` | `1.2` | bar (OT MsgID 18) |
 
 ### Control state
@@ -78,7 +78,7 @@ Gateway builds include a `gw` block with traffic counters.
 |---|---|---|
 | `…/boiler_diag` | `OK — no faults` | Retained, human text |
 | `…/boiler_state` | `ok` / `fault` / `unknown` | Retained |
-| `…/boiler_identity` | `{...}` | Retained JSON: member IDs, config, capacity |
+| `…/boiler_identity` | `slave member …; master member …` | Retained, plain text |
 | `…/boiler_member` | `1` | Retained, slave member ID |
 | `…/fault_history` | `01 AB 05` | Retained, hex entries |
 | `…/failsafe` | `OFF` / `HOLD` / `ON` | Retained |
@@ -111,12 +111,17 @@ All under `hcs/<node>/set/`:
 |---|---|---|
 | `…/ch_enable` | `on`/`off`/`1`/`0`/`true`/`false` | CH on/off |
 | `…/dhw_enable` | same | DHW on/off |
-| `…/flow_setpoint` | `45.0` | °C (clamped to boiler bounds) |
-| `…/dhw_setpoint` | `55` or `off`/`auto` | °C or release |
-| `…/max_modulation` | `100` | 0–100 (clamped) |
+| `…/flow_setpoint` | `45.0` | °C; out-of-range/garbage rejected (20–90) |
+| `…/dhw_setpoint` | `55` or `off`/`auto` | °C (30–60, else rejected) or release |
+| `…/max_modulation` | `100` | 0–100; out-of-range/garbage rejected |
 | `…/weather_comp` | `on`/`off` | Enable/disable WC |
 | `…/weather_comp_cfg` | `18,-10,65,25` | CSV: ref,design,fmax,fmin |
 | `…/failsafe_cfg` | `{"enable":true,"flow":40,"grace_min":10}` | JSON config |
+| `…/max_tset` | `75.0` | °C: write boiler Max CH setpoint (ID 57), read-back is the verdict |
+| `…/clear_tset_cap` | any | Forget the learned CH ceiling; next TSet write re-tests unclamped |
+| `…/led` | `on`/`off`/`1`..`255` | Status LED on/off or brightness |
+| `…/check_update` | any non-empty | Fetch the update manifest now (deferred while burn/OTA) |
+| `…/discovery_ping` | any | Re-announce discovery immediately |
 | `…/reboot` | any payload | Reboots device |
 | `…/ota_url` | `http://...` | Triggers HTTP OTA |
 | `…/settings` | `{...}` | Partial JSON settings update |
@@ -134,4 +139,7 @@ All under `hcs/<node>/set/`:
 - **DHW setpoint** is retained (persistent setting)
 - **Telemetry** cadence is 2 seconds; change-gated where noted
 - **Discovery** cadence is 30 seconds
-- **Command watchdog:** 5 minutes without any command → optional safety behaviour
+- **Re-announce:** `hcs/discovery/ping` (global) or `hcs/<node>/set/discovery_ping`
+  (per-node, used by the hub's deaf-watch) triggers an immediate discovery publish
+- Out-of-range or garbage command payloads are **rejected** (never clamped);
+  the board publishes `hcs/<node>/cmd_error` with the reason

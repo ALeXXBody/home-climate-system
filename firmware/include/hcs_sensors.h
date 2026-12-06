@@ -124,6 +124,7 @@ class HcsSensors {
       count_++;
     }
     // devices that vanished since last scan: leave them out of the list
+    last_scan_ms_ = millis();
   }
 
   bool enabled() const { return enabled_; }
@@ -208,6 +209,14 @@ class HcsSensors {
 
   void request() {
     last_req_ms_ = millis();
+    // Periodic re-scan: a probe plugged in AFTER boot was invisible until
+    // every probe vanished (scan ran only when count_ == 0 — first audit
+    // #13). Re-scan every 10 min; roles/assignments survive it because
+    // they are keyed by address.
+    if (millis() - last_scan_ms_ >= 600000UL) {
+      last_scan_ms_ = millis();
+      scan();
+    }
     if (!count_) scan();
     if (!count_) return;
     bus_->requestTemperatures();
@@ -259,6 +268,7 @@ class HcsSensors {
   size_t n_slots_ = kOwMaxSlots;
   Phase phase_ = IDLE;
   unsigned long req_ms_ = 0, last_req_ms_ = -kOwPollMs;
+  unsigned long last_scan_ms_ = 0;
 };
 
 }  // namespace hcs

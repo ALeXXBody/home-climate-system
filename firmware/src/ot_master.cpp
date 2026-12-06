@@ -684,7 +684,8 @@ void OtMaster::doPoll_() {
       // Max CH setpoint (ID 57) write shares this slot while a command is
       // outstanding: at most 12 attempts, and the sweep's read-back clears
       // it early on a match. No read-back match after 12 tries = the boiler
-      // ignored it; stop spamming and leave the verdict in the ot_map.
+      // ignored it; stop spamming, clear the pending flag (it used to stay
+      // true forever — first audit #13), leave the verdict in the ot_map.
       if (!isnan(max_tset_cmd_) && max_tset_tries_ < 12 &&
           millis() - last_maxtset_write_ms_ >= 10000UL) {
         xchg_(OpenTherm::buildRequest(OpenThermMessageType::WRITE_DATA,
@@ -694,6 +695,10 @@ void OtMaster::doPoll_() {
         max_tset_tries_++;
         HCS_LOG("ot", "max-TSet write %.1f C (try %u)",
                 (double)max_tset_cmd_, max_tset_tries_);
+        if (max_tset_tries_ >= 12) {
+          HCS_LOG("ot", "max-TSet: 12 attempts, no read-back — giving up");
+          max_tset_cmd_ = NAN;
+        }
       }
       break;
     }

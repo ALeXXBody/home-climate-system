@@ -1527,10 +1527,11 @@ void NetServices::beginArduinoOta(const HcsSettings& settings,
 // ── Bulletproof Wi-Fi: active re-association with escalation ─────────
 // The original main.cpp does a passive WiFi.reconnect() every 15 s, but
 // the ESP32 Wi-Fi stack can stop trying after repeated dips. This tick
-// escalates: passive reconnect → full dissociate+begin, and always logs.
+// escalates via reconnect() once a minute (decision host-tested in
+// hcs_wifi_heal.h); a full dissociate+begin was deliberately retired —
+// it wedged C3 stacks. A 10-minute solid outage with reconnects already
+// failing schedules a clean restart (self-heal).
 constexpr unsigned long WIFI_RECON_SOFT_MS = 10000;    // 10 s between attempts
-constexpr unsigned long WIFI_RECON_FORCED_MS = 60000;  // force full re-associate after 60 s offline
-constexpr unsigned int  WIFI_FORCE_AFTER_N = 60;  // reconnect() once/min, never disconnect
 
 void NetServices::bulletproofWifiTick() {
   const bool connected = WiFi.status() == WL_CONNECTED;
@@ -1568,9 +1569,10 @@ void NetServices::bulletproofWifiTick() {
 
   wifi_fail_count_++;
   // C3 AUTH_EXPIRE / stack wedge: never WiFi.disconnect()+begin() from
-  // the loop. AutoReconnect + reconnect() is the documented path.
-  if (wifi_fail_count_ == 1 || wifi_fail_count_ % WIFI_FORCE_AFTER_N == 0) {
-    if (wifi_fail_count_ % WIFI_FORCE_AFTER_N == 0) wifi_force_count_++;
+  // the loop. AutoReconnect + reconnect() is the documented path — the
+  // decision lives in the host-tested hcs_wifi_heal.h now.
+  if (hcs::wifi_recon_decide(wifi_fail_count_) == hcs::WifiReconAction::SOFT_RECONNECT) {
+    if (wifi_fail_count_ != 1) wifi_force_count_++;
     HCS_LOG("wifi", "offline %u s — reconnect()", wifi_fail_count_);
     WiFi.reconnect();
   }
@@ -1681,19 +1683,26 @@ void NetServices::checkForAutoUpdate() {
   static unsigned long last_check_ms_ = 0;
   static bool first_check_done_ = false;
   unsigned long now = millis();
+  // Never interrupt a burn or an update. The deferral must NOT consume the
+  // cadence slot: a check that lands while the burner fires (most of winter)
+  // was postponed a full 6 h, silently stretching update latency to 12–24 h+
+  // (first audit #1). The due time is carried instead — the next pass where
+  // the guard clears runs the check immediately.
+  if (ota_busy_ || reboot_pending_ || ot_.snap().flame) return;
+  bool due = false;
   if (auto_update_now_) {
-    auto_update_now_ = false;  // explicit hub request: skip the cadence,
-    first_check_done_ = true;  // but NOT the burn/OTA guards below
+    auto_update_now_ = false;  // explicit hub request: skip the cadence
+    due = true;
     HCS_LOG("ota", "update check requested by head-end");
   } else if (!first_check_done_) {
     if (now < AUTO_CHECK_FIRST_DELAY_MS) return;   // boot grace
     first_check_done_ = true;
-  } else if (now - last_check_ms_ < AUTO_CHECK_EVERY_MS) {
-    return;                                        // not due yet
+    due = true;
+  } else if (now - last_check_ms_ >= AUTO_CHECK_EVERY_MS) {
+    due = true;
   }
+  if (!due) return;
   last_check_ms_ = now;
-  // Never interrupt a burn or an update: the pull defers to the process.
-  if (ota_busy_ || reboot_pending_ || ot_.snap().flame) return;
 
   String url = String("http://") + hub_host_ + ":" + AUTO_HUB_HTTP_PORT
              + "/home_climate_control_static/firmware/latest.json";
