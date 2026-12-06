@@ -169,6 +169,10 @@ class NetServices {
   String last_reboot_reason_;
   uint8_t unclean_boots_ = 0;
   String session_token_;  // active web session token (empty = none)
+  // first-boot random admin password (v2 plan #13): generated once in
+  // beginHttp, persisted; shown in the portal banner until replaced
+  bool first_boot_password_done_ = false;
+  bool default_password_replaced_ = false;
   unsigned long login_lockout_until_ = 0;  // millis; brute-force lockout
   int login_failures_ = 0;
 

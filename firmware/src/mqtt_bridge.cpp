@@ -412,6 +412,24 @@ bool MqttBridge::publishTelemetry(const OtSnapshot& s) {
   publish(hcsTopic(node_id_, "flame"), s.flame ? "ON" : "OFF");
   publish(hcsTopic(node_id_, "ch_active"), s.ch_active ? "ON" : "OFF");
   publish(hcsTopic(node_id_, "fault"), s.fault ? "ON" : "OFF");
+  // machine-readable fault signature for the hub's warning engine:
+  // the Status-frame fault bit plus the ASF flags + OEM diagnostic the
+  // human boiler_diag text is derived from (v2 plan #10)
+  if (s.valid_asf || s.valid_oem) {
+    publish(hcsTopic(node_id_, "boiler_fault_code"),
+            String(s.fault ? 1 : 0, HEX) + "-" +
+            String(s.asf_flags, HEX) + "-" + String(s.oem_diag, HEX));
+  }
+  // boiler bounds as leaves: the hub range-checks its DHW / MaxTSet
+  // inputs without an HTTP round-trip (v2 plan #9)
+  if (s.valid_dhw_bounds) {
+    publish(hcsTopic(node_id_, "dhw_bounds"),
+            String(s.dhw_lb) + "-" + String(s.dhw_ub), true);
+  }
+  if (s.valid_maxtset_bounds) {
+    publish(hcsTopic(node_id_, "maxtset_bounds"),
+            String(s.maxtset_lb) + "-" + String(s.maxtset_ub), true);
+  }
   if (!isnan(s.flow_temp) &&
       !publish(hcsTopic(node_id_, "flow_temp"), f2(s.flow_temp)))
     critical_ok = false;

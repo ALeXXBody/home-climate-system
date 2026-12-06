@@ -287,6 +287,37 @@ void NetServices::beginHttp(const HcsSettings& settings, const String& nodeId) {
   node_id_ = nodeId;
   settings_ = settings;
 
+  // First-boot default admin password: RANDOM, generated once and
+  // persisted — the old MAC-derived default ("hcs"+MAC) was guessable by
+  // anyone with broker read access, because the MAC is the node id
+  // broadcast in MQTT discovery (v2 plan #13).
+  if (settings_.ota_password.length() == 0 &&
+      !first_boot_password_done_) {
+    HcsSettings s = settings_;
+    // ~40 bits from two entropy sources mixed with boot-timing jitter
+    static const char kAlphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";
+    String pw;
+    pw.reserve(9);
+#if defined(ESP32)
+    for (int i = 0; i < 8; ++i) {
+      pw += kAlphabet[esp_random() % (sizeof(kAlphabet) - 1)];
+    }
+#else
+    randomSeed(micros() ^ (uint32_t)analogRead(A0) ^ (uint32_t)ESP.getCycleCount());
+    for (int i = 0; i < 8; ++i) {
+      pw += kAlphabet[random(sizeof(kAlphabet) - 1)];
+    }
+#endif
+    s.ota_password = pw;
+    settings_ = s;
+    SettingsStore st;
+    st.begin();
+    st.save(s);
+    first_boot_password_done_ = true;
+    Serial.printf("[auth] first boot: generated admin password '%s' — "
+                  "shown in the portal until you set your own\n", pw.c_str());
+  }
+
 #if defined(ESP32)
   // Restore the persisted reason for the previous (outgoing) reboot —
   // RAM copy is lost on every restart; the NVS note is the only record.
@@ -676,6 +707,7 @@ void NetServices::beginHttp(const HcsSettings& settings, const String& nodeId) {
         return;
       }
       cfg.ota_password = pw;
+      default_password_replaced_ = true;
       // Rotating the password must kill any stolen active session.
       session_token_ = "";
       login_failures_ = 0;
@@ -1195,6 +1227,11 @@ String NetServices::settingsSnapshotJson() const {
   j += "\"ota_password_set\":" +
        String(s.ota_password.length() ? "true" : "false") + ",";
   j += "\"auth_enabled\":" + String(s.auth_enabled ? "true" : "false");
+  // the generated first-boot password is shown to the logged-in owner in
+  // the portal banner until a custom password replaces it
+  if (first_boot_password_done_ && !default_password_replaced_) {
+    j += ",\"generated_password\":\"" + esc(s.ota_password) + "\"";
+  }
   j += "}";
   return j;
 }
@@ -1224,6 +1261,7 @@ bool NetServices::applySettingsJson(const String& json) {
   }
   if ((v = d["ota_password"] | (const char*)nullptr))
     cfg.ota_password = String(v).substring(0, 31);
+    default_password_replaced_ = true;
   if (d["auth_enabled"].is<bool>()) cfg.auth_enabled = d["auth_enabled"].as<bool>();
 
   SettingsStore store;
@@ -1411,11 +1449,15 @@ bool NetServices::signedHttpUpdate(const String& url) {
   bool have_sig = false;
   if (sig_code == HTTP_CODE_OK && sigCli.getSize() == 64) {
     int got = 0;
+    // drain ALL 64 bytes, not just what arrived with the headers — a
+    // server that streams the body after a short delay used to produce
+    // a false "signature missing" (v2 plan #16)
     WiFiClient* s = sigCli.getStreamPtr();
-    while (got < 64 && s && s->available()) {
+    unsigned long deadline = millis() + 5000;
+    while (got < 64 && s && millis() < deadline) {
       int n = s->read(sig + got, 64 - got);
-      if (n <= 0) break;
-      got += n;
+      if (n > 0) { got += n; continue; }
+      delay(2);  // wait for the stream rather than bailing on first empty
     }
     have_sig = (got == 64);
   }
@@ -1558,10 +1600,11 @@ bool NetServices::signedHttpUpdate(const String& url) {
   // 3) Verify the ECDSA signature over the digest before booting.
   if (!hcs_ota_verify_signature(digest, sig)) {
 #if defined(ESP8266)
-    // Full image already written — do NOT call end() here: on ESP8266
-    // end() with the expected size COMMITs to eboot. Leaving the updater
-    // open never commits, so the old firmware keeps booting.
-    Serial.println(F("[ota] rejected before commit"));
+    // Full image already written — end(false) DISCARDS without committing
+    // to eboot. The old "leave the updater open" choice wedged every
+    // later Update.begin() until a reboot (v2 plan #16).
+    Update.end(false);
+    Serial.println(F("[ota] rejected before commit (updater closed)"));
 #else
     Update.abort();
 #endif
@@ -1580,7 +1623,10 @@ bool NetServices::signedHttpUpdate(const String& url) {
   // The image is flashed AND verified — NOW it earns a rollback target.
   otaMarkTarget(url);
   otaReport("done", 100, "");
+  // explicit terminal state: the hub's firmware tab stops inferring the
+  // reboot from the LWT (v2 plan #11)
   scheduleReboot(1200, "ota complete");
+  otaReport("rebooting", 100, "");
   return true;
 }
 #endif
