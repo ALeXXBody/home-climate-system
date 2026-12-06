@@ -287,12 +287,13 @@ void NetServices::beginHttp(const HcsSettings& settings, const String& nodeId) {
   node_id_ = nodeId;
   settings_ = settings;
 
-  // First-boot default admin password: RANDOM, generated once and
-  // persisted — the old MAC-derived default ("hcs"+MAC) was guessable by
-  // anyone with broker read access, because the MAC is the node id
-  // broadcast in MQTT discovery (v2 plan #13).
-  if (settings_.ota_password.length() == 0 &&
-      !first_boot_password_done_) {
+  // Default admin password: RANDOM, generated whenever auth is enabled
+  // and none exists — including recovering from a portal save that wiped
+  // it (the old RAM-flag self-block left the password state inconsistent
+  // after a first-run WiFi setup, v2 plan #13). The old MAC-derived
+  // default ("hcs"+MAC) was guessable by anyone with broker read access,
+  // because the MAC is the node id broadcast in MQTT discovery.
+  if (settings_.ota_password.length() == 0 && settings_.auth_enabled) {
     HcsSettings s = settings_;
     // ~40 bits from two entropy sources mixed with boot-timing jitter
     static const char kAlphabet[] = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -310,12 +311,12 @@ void NetServices::beginHttp(const HcsSettings& settings, const String& nodeId) {
 #endif
     s.ota_password = pw;
     settings_ = s;
+    hcs_pw_marker(true);
     SettingsStore st;
     st.begin();
     st.save(s);
-    first_boot_password_done_ = true;
-    Serial.printf("[auth] first boot: generated admin password '%s' — "
-                  "shown in the portal until you set your own\n", pw.c_str());
+    Serial.printf("[auth] generated admin password '%s' — shown on serial "
+                  "and in the portal until you set your own\n", pw.c_str());
   }
 
 #if defined(ESP32)
@@ -707,7 +708,6 @@ void NetServices::beginHttp(const HcsSettings& settings, const String& nodeId) {
         return;
       }
       cfg.ota_password = pw;
-      default_password_replaced_ = true;
       hcs_pw_marker(false);
       // Rotating the password must kill any stolen active session.
       session_token_ = "";
@@ -1228,9 +1228,9 @@ String NetServices::settingsSnapshotJson() const {
   j += "\"ota_password_set\":" +
        String(s.ota_password.length() ? "true" : "false") + ",";
   j += "\"auth_enabled\":" + String(s.auth_enabled ? "true" : "false");
-  // the generated first-boot password is shown to the logged-in owner in
-  // the portal banner until a custom password replaces it
-  if (first_boot_password_done_ && !default_password_replaced_) {
+  // the generated password is shown to the logged-in owner in the portal
+  // banner until a custom password replaces it (persisted marker decides)
+  if (s.ota_password.length() && hcs_pw_is_generated()) {
     j += ",\"generated_password\":\"" + esc(s.ota_password) + "\"";
   }
   j += "}";
@@ -1262,7 +1262,6 @@ bool NetServices::applySettingsJson(const String& json) {
   }
   if ((v = d["ota_password"] | (const char*)nullptr))
     cfg.ota_password = String(v).substring(0, 31);
-    default_password_replaced_ = true;
     hcs_pw_marker(false);
   if (d["auth_enabled"].is<bool>()) cfg.auth_enabled = d["auth_enabled"].as<bool>();
 
