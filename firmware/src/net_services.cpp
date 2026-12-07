@@ -225,7 +225,18 @@ bool NetServices::beginWifi(HcsSettings& settings) {
   settings.wifi_pass = WiFi.psk();
   if (strlen(p_mqtt_host.getValue())) {
     // trim every portal field — phone-typed forms love stray spaces/CRs
-    settings.mqtt_host = hcs_trim(p_mqtt_host.getValue());
+    String host_in = hcs_trim(p_mqtt_host.getValue());
+    // a placeholder must never be stored as configured: MQTT would stay
+    // silently dead (the test board shipped exactly that way, v2 audit)
+    if (hcs_host_is_placeholder(host_in)) {
+      // WiFiManager's own save flow can't reject per-field — skip the
+      // placeholder loudly instead of storing a dead broker address
+      // (the test board shipped exactly that way, v2 audit)
+      HCS_LOG("wifi", "portal: MQTT host looks like a placeholder — ignored");
+      settings.mqtt_host = "";
+    } else {
+      settings.mqtt_host = host_in;
+    }
     settings.mqtt_port = (uint16_t)atoi(p_mqtt_port.getValue());
     if (!settings.mqtt_port) settings.mqtt_port = 1883;
     settings.mqtt_user = hcs_trim(p_mqtt_user.getValue());
@@ -1245,8 +1256,11 @@ bool NetServices::applySettingsJson(const String& json) {
   const char* v;
   if ((v = d["device_name"] | (const char*)nullptr))
     cfg.device_name = hcs_trim(v).substring(0, 31);
-  if ((v = d["mqtt_host"] | (const char*)nullptr))
-    cfg.mqtt_host = hcs_trim(v).substring(0, 63);
+  if ((v = d["mqtt_host"] | (const char*)nullptr)) {
+    String host_in = hcs_trim(v).substring(0, 63);
+    if (hcs_host_is_placeholder(host_in)) return false;  // never store a dead address
+    cfg.mqtt_host = host_in;
+  }
   int p = d["mqtt_port"] | -1;
   if (p > 0 && p < 65536) cfg.mqtt_port = (uint16_t)p;
   if ((v = d["mqtt_user"] | (const char*)nullptr))

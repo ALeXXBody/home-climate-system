@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.6.0
+## v2.0.0b0
 
 The rework (2026-12): the device web UI in the app v2's design language —
 four pages (Status · Controls · Sensors · System), the boiler as one hero
@@ -18,7 +18,7 @@ cadence, the gateway FIFO SPSC race fixed, ESP8266 safe-mode reachable, and
 
 | Version | Change |
 |---|---|
-| [v1.6.0](https://github.com/ALeXXBody/home-climate-system/releases/tag/v1.6.0) | The rework: v2 device web UI (gzip from PROGMEM) + the feature wave above |
+| [v2.0.0b0](https://github.com/ALeXXBody/home-climate-system/releases/tag/v2.0.0b0) | The rework: v2 device web UI (gzip from PROGMEM) + the feature wave above |
 
 ## v1.5.x
 

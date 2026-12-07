@@ -19,7 +19,7 @@ populated, so `/wiki` redirects back here — read the pages from the repo.)*
 
 | | |
 |---|---|
-| **Current firmware** | **v1.6.0** |
+| **Current firmware** | **v2.0.0b0** |
 | **License** | MIT |
 
 ## Supported hardware
